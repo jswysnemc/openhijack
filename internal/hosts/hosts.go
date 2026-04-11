@@ -10,13 +10,13 @@ import (
 )
 
 const (
-	HostsFile       = "/etc/hosts"
 	hostsMarker     = "# Added by OpenHijack"
 	hostsDomain     = "api.openai.com"
 	hostsBackupName = "hosts.backup"
 )
 
 var hostsIPs = []string{"127.0.0.1", "::1"}
+var hostsFilePath = defaultHostsFilePath()
 
 type HostsManager struct {
 	dataDir string
@@ -44,7 +44,7 @@ func (hm *HostsManager) RemoveBackup(logf func(string, ...interface{})) error {
 }
 
 func (hm *HostsManager) BackupHosts(logf func(string, ...interface{})) error {
-	src, err := os.ReadFile(HostsFile)
+	src, err := os.ReadFile(hostsFilePath)
 	if err != nil {
 		return fmt.Errorf("读取 hosts 文件失败: %w", err)
 	}
@@ -63,7 +63,7 @@ func (hm *HostsManager) AddEntry(logf func(string, ...interface{})) error {
 		return err
 	}
 
-	content, err := os.ReadFile(HostsFile)
+	content, err := os.ReadFile(hostsFilePath)
 	if err != nil {
 		return fmt.Errorf("读取 hosts 文件失败: %w", err)
 	}
@@ -87,7 +87,7 @@ func (hm *HostsManager) AddEntry(logf func(string, ...interface{})) error {
 		buf.WriteByte('\n')
 	}
 
-	if err := os.WriteFile(HostsFile, []byte(buf.String()), 0644); err != nil {
+	if err := os.WriteFile(hostsFilePath, []byte(buf.String()), 0644); err != nil {
 		return fmt.Errorf("写入 hosts 文件失败: %w", err)
 	}
 
@@ -96,7 +96,7 @@ func (hm *HostsManager) AddEntry(logf func(string, ...interface{})) error {
 }
 
 func (hm *HostsManager) RemoveEntry(logf func(string, ...interface{})) error {
-	content, err := os.ReadFile(HostsFile)
+	content, err := os.ReadFile(hostsFilePath)
 	if err != nil {
 		return fmt.Errorf("读取 hosts 文件失败: %w", err)
 	}
@@ -107,7 +107,7 @@ func (hm *HostsManager) RemoveEntry(logf func(string, ...interface{})) error {
 	}
 
 	cleaned := removeHostsBlock(string(content))
-	if err := os.WriteFile(HostsFile, []byte(cleaned), 0644); err != nil {
+	if err := os.WriteFile(hostsFilePath, []byte(cleaned), 0644); err != nil {
 		return fmt.Errorf("写入 hosts 文件失败: %w", err)
 	}
 
@@ -125,7 +125,7 @@ func (hm *HostsManager) RestoreHosts(logf func(string, ...interface{})) error {
 	if err != nil {
 		return fmt.Errorf("读取 hosts 备份失败: %w", err)
 	}
-	if err := os.WriteFile(HostsFile, data, 0644); err != nil {
+	if err := os.WriteFile(hostsFilePath, data, 0644); err != nil {
 		return fmt.Errorf("恢复 hosts 文件失败: %w", err)
 	}
 	logf("hosts 文件已从备份恢复")

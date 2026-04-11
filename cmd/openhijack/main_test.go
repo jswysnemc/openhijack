@@ -84,3 +84,39 @@ func TestCreateDefaultConfigDoesNotOverwriteWithoutForce(t *testing.T) {
 		t.Fatalf("config was overwritten: %s", string(data))
 	}
 }
+
+func TestParseElevateArgsStripsServeAndConfig(t *testing.T) {
+	configPath, forwarded, err := parseElevateArgs([]string{"serve", "--config", "custom.toml", "--debug", "--http"})
+	if err != nil {
+		t.Fatalf("parse elevate args: %v", err)
+	}
+
+	if configPath != "custom.toml" {
+		t.Fatalf("configPath = %q, want %q", configPath, "custom.toml")
+	}
+
+	if got := strings.Join(forwarded, " "); got != "--debug --http" {
+		t.Fatalf("forwarded = %q, want %q", got, "--debug --http")
+	}
+}
+
+func TestParseElevateArgsSupportsEqualsSyntax(t *testing.T) {
+	configPath, forwarded, err := parseElevateArgs([]string{"--config=custom.toml", "--debug"})
+	if err != nil {
+		t.Fatalf("parse elevate args: %v", err)
+	}
+
+	if configPath != "custom.toml" {
+		t.Fatalf("configPath = %q, want %q", configPath, "custom.toml")
+	}
+
+	if got := strings.Join(forwarded, " "); got != "--debug" {
+		t.Fatalf("forwarded = %q, want %q", got, "--debug")
+	}
+}
+
+func TestParseElevateArgsRejectsMissingConfigValue(t *testing.T) {
+	if _, _, err := parseElevateArgs([]string{"--config"}); err == nil {
+		t.Fatal("expected missing config value error")
+	}
+}

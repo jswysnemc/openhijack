@@ -4,6 +4,8 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -26,5 +28,73 @@ func TestRemoveBackupIgnoresMissingFile(t *testing.T) {
 	hm := NewHostsManager(t.TempDir())
 	if err := hm.RemoveBackup(log.New(io.Discard, "", 0).Printf); err != nil {
 		t.Fatalf("remove backup: %v", err)
+	}
+}
+
+func TestAddEntryUsesResolvedHostsPath(t *testing.T) {
+	tempHosts := filepath.Join(t.TempDir(), "hosts")
+	restore := stubHostsFilePath(tempHosts)
+	defer restore()
+
+	if err := os.WriteFile(tempHosts, []byte("127.0.0.1 localhost\n"), 0600); err != nil {
+		t.Fatalf("write hosts: %v", err)
+	}
+
+	hm := NewHostsManager(t.TempDir())
+	if err := hm.AddEntry(log.New(io.Discard, "", 0).Printf); err != nil {
+		t.Fatalf("add entry: %v", err)
+	}
+
+	data, err := os.ReadFile(tempHosts)
+	if err != nil {
+		t.Fatalf("read hosts: %v", err)
+	}
+	text := string(data)
+	if !strings.Contains(text, hostsMarker) {
+		t.Fatalf("expected marker in hosts file: %s", text)
+	}
+	if !strings.Contains(text, "127.0.0.1 "+hostsDomain) {
+		t.Fatalf("expected IPv4 hosts entry: %s", text)
+	}
+	if !strings.Contains(text, "::1 "+hostsDomain) {
+		t.Fatalf("expected IPv6 hosts entry: %s", text)
+	}
+}
+
+func TestRemoveEntryUsesResolvedHostsPath(t *testing.T) {
+	tempHosts := filepath.Join(t.TempDir(), "hosts")
+	restore := stubHostsFilePath(tempHosts)
+	defer restore()
+
+	content := strings.Join([]string{
+		"127.0.0.1 localhost",
+		hostsMarker,
+		"127.0.0.1 " + hostsDomain,
+		"::1 " + hostsDomain,
+		"",
+	}, "\n")
+	if err := os.WriteFile(tempHosts, []byte(content), 0600); err != nil {
+		t.Fatalf("write hosts: %v", err)
+	}
+
+	hm := NewHostsManager(t.TempDir())
+	if err := hm.RemoveEntry(log.New(io.Discard, "", 0).Printf); err != nil {
+		t.Fatalf("remove entry: %v", err)
+	}
+
+	data, err := os.ReadFile(tempHosts)
+	if err != nil {
+		t.Fatalf("read hosts: %v", err)
+	}
+	if got := string(data); got != "127.0.0.1 localhost" {
+		t.Fatalf("hosts content = %q, want %q", got, "127.0.0.1 localhost")
+	}
+}
+
+func stubHostsFilePath(path string) func() {
+	original := hostsFilePath
+	hostsFilePath = path
+	return func() {
+		hostsFilePath = original
 	}
 }

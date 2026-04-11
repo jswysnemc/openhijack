@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"syscall"
@@ -100,7 +99,7 @@ func printUsage() {
 	fmt.Fprintf(os.Stderr, "  openhijack serve [选项]    启动代理服务器 (默认 HTTPS:443)\n")
 	fmt.Fprintf(os.Stderr, "  openhijack cleanup         移除 hosts、系统 CA 和本地证书\n")
 	fmt.Fprintf(os.Stderr, "  openhijack paths           显示数据路径\n")
-	fmt.Fprintf(os.Stderr, "  openhijack elevate         权限提升并启动 (sudo)\n\n")
+	fmt.Fprintf(os.Stderr, "  openhijack elevate         权限提升并启动\n\n")
 	fmt.Fprintf(os.Stderr, "init 选项:\n")
 	fmt.Fprintf(os.Stderr, "  --config string              配置文件路径\n")
 	fmt.Fprintf(os.Stderr, "  --force                      覆盖已存在的配置文件\n\n")
@@ -170,7 +169,7 @@ func runInit(configPath string, force bool) {
 }
 
 func runtimeHomeDir() string {
-	home, err := resolveHomeDir(os.Geteuid(), os.Getenv("SUDO_USER"), resolveUserHome, os.UserHomeDir)
+	home, err := resolveHomeDir(currentEUID(), os.Getenv("SUDO_USER"), resolveUserHome, os.UserHomeDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "无法获取用户主目录: %v\n", err)
 		os.Exit(1)
@@ -335,23 +334,9 @@ func cleanupInstallation(dataDir string, logf func(string, ...interface{})) erro
 }
 
 func runCleanup() {
-	if os.Geteuid() != 0 {
-		selfPath, err := os.Executable()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "无法获取可执行文件路径: %v\n", err)
-			os.Exit(1)
-		}
-
-		args := []string{"--preserve-env=OPENHIJACK_CONFIG", selfPath, "cleanup"}
-		args = append(args, os.Args[2:]...)
-
-		cmd := exec.Command("sudo", args...)
-		cmd.Stdin = os.Stdin
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		cmd.Env = os.Environ()
-		if err := cmd.Run(); err != nil {
-			fmt.Fprintf(os.Stderr, "sudo 执行失败: %v\n", err)
+	if !isElevated() {
+		if err := relaunchElevatedCleanup(os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "权限提升执行失败: %v\n", err)
 			os.Exit(1)
 		}
 		return
@@ -365,79 +350,36 @@ func runCleanup() {
 }
 
 func runElevate() {
-	if os.Geteuid() == 0 {
-		scriptUser := resolveScriptUser()
-		userHome := resolveUserHome(scriptUser)
+	configOverride, forwardedArgs, err := parseElevateArgs(os.Args[2:])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "解析 elevate 参数失败: %v\n", err)
+		os.Exit(1)
+	}
 
-		configSrcDefault := filepath.Join(userHome, ".config", "openhijack", "config.toml")
-		configSrc := envOrDefault("OPENHIJACK_CONFIG", configSrcDefault)
+	configSrc := resolveConfigPath(configOverride)
+	configSrc, err = filepath.Abs(configSrc)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "解析配置文件路径失败: %v\n", err)
+		os.Exit(1)
+	}
 
-		if _, err := os.Stat(configSrc); os.IsNotExist(err) {
-			fmt.Fprintf(os.Stderr, "配置文件不存在: %s\n请先运行 `openhijack init` 生成模板并修改上游配置。\n", configSrc)
+	if _, err := os.Stat(configSrc); os.IsNotExist(err) {
+		fmt.Fprintf(os.Stderr, "配置文件不存在: %s\n请先运行 `openhijack init` 生成模板并修改上游配置。\n", configSrc)
+		os.Exit(1)
+	}
+
+	if !isElevated() {
+		if err := relaunchElevatedServe(configSrc, forwardedArgs); err != nil {
+			fmt.Fprintf(os.Stderr, "权限提升执行失败: %v\n", err)
 			os.Exit(1)
 		}
-
-		rootConfigDir := "/root/.config/openhijack"
-		if err := os.MkdirAll(rootConfigDir, 0700); err != nil {
-			fmt.Fprintf(os.Stderr, "创建配置目录失败: %v\n", err)
-			os.Exit(1)
-		}
-
-		rootConfigFile := filepath.Join(rootConfigDir, "config.toml")
-		srcData, err := os.ReadFile(configSrc)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "读取配置文件失败: %v\n", err)
-			os.Exit(1)
-		}
-		if err := os.WriteFile(rootConfigFile, srcData, 0600); err != nil {
-			fmt.Fprintf(os.Stderr, "写入配置文件失败: %v\n", err)
-			os.Exit(1)
-		}
-
-		args := []string{"serve", "--config", rootConfigFile}
-		args = append(args, os.Args[2:]...)
-
-		bin, err := exec.LookPath("openhijack")
-		if err != nil {
-			self, _ := os.Executable()
-			bin = self
-		}
-
-		env := os.Environ()
-		env = append(env, fmt.Sprintf("OPENHIJACK_CONFIG=%s", configSrc))
-
-		syscall.Exec(bin, append([]string{"openhijack"}, args...), env)
 		return
 	}
 
-	selfPath, err := os.Executable()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "无法获取可执行文件路径: %v\n", err)
+	if err := runServeWithCurrentPrivileges(configSrc, forwardedArgs); err != nil {
+		fmt.Fprintf(os.Stderr, "启动代理服务器失败: %v\n", err)
 		os.Exit(1)
 	}
-
-	args := []string{"--preserve-env=OPENHIJACK_CONFIG", selfPath, "elevate"}
-	args = append(args, os.Args[2:]...)
-
-	cmd := exec.Command("sudo", args...)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	cmd.Env = os.Environ()
-	if err := cmd.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "sudo 执行失败: %v\n", err)
-		os.Exit(1)
-	}
-}
-
-func resolveScriptUser() string {
-	if sudoUser := os.Getenv("SUDO_USER"); sudoUser != "" {
-		return sudoUser
-	}
-	if currentUser, err := user.Current(); err == nil && currentUser.Username != "" {
-		return currentUser.Username
-	}
-	return "root"
 }
 
 func resolveUserHome(username string) string {
@@ -448,13 +390,6 @@ func resolveUserHome(username string) string {
 		return home
 	}
 	return "/home/" + username
-}
-
-func envOrDefault(key, defaultVal string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return defaultVal
 }
 
 func printPaths() {
