@@ -1,0 +1,124 @@
+name: build-multi-platform
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+          - windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run tests
+        run: go test ./...
+
+  build:
+    name: Build (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: darwin
+            goarch: amd64
+          - goos: darwin
+            goarch: arm64
+          - goos: windows
+            goarch: amd64
+          - goos: windows
+            goarch: arm64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Prepare artifact metadata
+        id: meta
+        shell: bash
+        run: |
+          binary_name="openhijack"
+          archive_name="openhijack_${{ matrix.goos }}_${{ matrix.goarch }}"
+          archive_file="${archive_name}.tar.gz"
+
+          if [ "${{ matrix.goos }}" = "windows" ]; then
+            binary_name="${binary_name}.exe"
+            archive_file="${archive_name}.zip"
+          fi
+
+          echo "binary_name=${binary_name}" >> "${GITHUB_OUTPUT}"
+          echo "archive_name=${archive_name}" >> "${GITHUB_OUTPUT}"
+          echo "archive_file=${archive_file}" >> "${GITHUB_OUTPUT}"
+
+      - name: Build binary
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p "dist/${{ steps.meta.outputs.archive_name }}"
+          go build -trimpath -ldflags "-s -w" \
+            -o "dist/${{ steps.meta.outputs.archive_name }}/${{ steps.meta.outputs.binary_name }}" \
+            ./cmd/openhijack
+
+      - name: Add extra files
+        shell: bash
+        run: |
+          cp README.md "dist/${{ steps.meta.outputs.archive_name }}/"
+
+          if [ -f LICENSE ]; then
+            cp LICENSE "dist/${{ steps.meta.outputs.archive_name }}/"
+          fi
+
+          if [ "${{ matrix.goos }}" = "windows" ]; then
+            cp start.bat "dist/${{ steps.meta.outputs.archive_name }}/"
+          fi
+
+      - name: Package artifact
+        shell: bash
+        run: |
+          cd dist
+          if [ "${{ matrix.goos }}" = "windows" ]; then
+            zip -r "${{ steps.meta.outputs.archive_file }}" "${{ steps.meta.outputs.archive_name }}"
+          else
+            tar -czf "${{ steps.meta.outputs.archive_file }}" "${{ steps.meta.outputs.archive_name }}"
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.archive_name }}
+          path: dist/${{ steps.meta.outputs.archive_file }}
+          if-no-files-found: error
