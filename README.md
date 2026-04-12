@@ -197,3 +197,7 @@ Trae 发出的请求会被本地代理拦截并转发到实际上游。
 - Go 1.26+
 - github.com/BurntSushi/toml
 - 运行时：`trust` (Arch Linux) / `update-ca-certificates` (Debian) / `security` (macOS) / `certutil` (Windows)
+
+## Friendly Links
+
+- [linux.do](https://linux.do)
