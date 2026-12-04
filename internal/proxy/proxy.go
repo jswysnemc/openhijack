@@ -24,6 +24,7 @@ type RuntimeStatus struct {
 	ListenAddr           string `json:"listen_addr"`
 	UseTLS               bool   `json:"use_tls"`
 	ConfigPath           string `json:"config_path"`
+	HijackHost           string `json:"hijack_host"`
 	ActiveGroup          string `json:"active_group"`
 	MappedModelID        string `json:"mapped_model_id"`
 	TargetModelID        string `json:"target_model_id"`
@@ -174,6 +175,7 @@ func (s *ProxyServer) RuntimeStatus() RuntimeStatus {
 		ListenAddr:           fmt.Sprintf("%s:%d", s.listenHost, s.listenPort),
 		UseTLS:               s.useTLS,
 		ConfigPath:           s.configPath,
+		HijackHost:           s.config.EffectiveHijackHost(),
 		ActiveGroup:          group.Name,
 		MappedModelID:        s.config.MappedModelID,
 		TargetModelID:        s.config.TargetModelID(),

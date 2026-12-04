@@ -65,9 +65,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/config/activate", s.handleActivateGroup)
 	mux.HandleFunc("/api/presets", s.handlePresets)
 
-	// 2. 注册运行时状态、覆写预览、系统提示词与请求日志接口
+	// 2. 注册运行时状态、覆写预览、上游探测、系统提示词与请求日志接口
 	mux.HandleFunc("/api/status", s.handleStatus)
 	mux.HandleFunc("/api/preview-override", s.handlePreviewOverride)
+	mux.HandleFunc("/api/upstream/models", s.handleUpstreamModels)
+	mux.HandleFunc("/api/upstream/test", s.handleUpstreamTest)
 	mux.HandleFunc("/api/prompts", s.handlePrompts)
 	mux.HandleFunc("/api/requests", s.handleRequests)
 

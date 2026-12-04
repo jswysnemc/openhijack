@@ -128,3 +128,17 @@ func TestSaveAndLoadOverridesRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected body_overrides: %#v", group.BodyOverrides)
 	}
 }
+
+func TestNormalizeHijackHostExtractsHostnameFromURL(t *testing.T) {
+	cases := map[string]string{
+		"":                                    DefaultHijackHost,
+		"api.openai.com":                      "api.openai.com",
+		"https://api.anthropic.com/v1/models": "api.anthropic.com",
+		"https://API.Example.com:443/v1":      "api.example.com",
+	}
+	for input, want := range cases {
+		if got := NormalizeHijackHost(input); got != want {
+			t.Fatalf("NormalizeHijackHost(%q) = %q, want %q", input, got, want)
+		}
+	}
+}

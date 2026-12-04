@@ -3,13 +3,17 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 
 	"github.com/BurntSushi/toml"
 )
 
-const ProviderOpenAIChatCompletion = "openai_chat_completion"
+const (
+	ProviderOpenAIChatCompletion = "openai_chat_completion"
+	DefaultHijackHost            = "api.openai.com"
+)
 
 // ConfigGroup 表示单个上游服务商配置组及其请求覆写规则。
 type ConfigGroup struct {
@@ -33,6 +37,7 @@ type ConfigGroup struct {
 
 // Config 表示 OpenHijack 的完整配置结构。
 type Config struct {
+	HijackHost          string        `toml:"hijack_host,omitempty" json:"hijack_host"`
 	MappedModelID       string        `toml:"mapped_model_id" json:"mapped_model_id"`
 	AuthKey             string        `toml:"auth_key" json:"auth_key"`
 	CurrentConfigIndex  int           `toml:"current_config_index" json:"current_config_index"`
@@ -72,7 +77,10 @@ func NormalizeAndValidate(cfg *Config) error {
 		return fmt.Errorf("配置不能为空")
 	}
 
-	// 1. 校验至少包含一个上游配置组
+	// 1. 规范化本地劫持域名（允许输入完整 URL，自动提取纯主机名）
+	cfg.HijackHost = NormalizeHijackHost(cfg.HijackHost)
+
+	// 2. 校验至少包含一个上游配置组
 	if len(cfg.ConfigGroups) == 0 {
 		return fmt.Errorf("配置文件中没有 config_groups")
 	}
@@ -181,6 +189,43 @@ func (c *Config) Clone() *Config {
 		return nil
 	}
 	return &cloned
+}
+
+// NormalizeHijackHost 规范化本地 hosts 与证书劫持域名，支持输入完整 URL 并自动提取主机名。
+// 传参：raw 为用户输入的域名或 URL 字符串。
+// 返回：小写纯主机名，留空或无效时返回默认域名 api.openai.com。
+func NormalizeHijackHost(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return DefaultHijackHost
+	}
+
+	candidate := trimmed
+	if !strings.Contains(candidate, "://") {
+		candidate = "https://" + candidate
+	}
+	if parsed, err := url.Parse(candidate); err == nil && parsed.Hostname() != "" {
+		return strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	}
+
+	cleaned := strings.TrimPrefix(strings.TrimPrefix(trimmed, "https://"), "http://")
+	if idx := strings.IndexAny(cleaned, "/:?#"); idx >= 0 {
+		cleaned = cleaned[:idx]
+	}
+	cleaned = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(cleaned), "."))
+	if cleaned == "" {
+		return DefaultHijackHost
+	}
+	return cleaned
+}
+
+// EffectiveHijackHost 返回规范化后实际生效的本地劫持域名。
+// 返回：域名字符串，例如 "api.openai.com"。
+func (c *Config) EffectiveHijackHost() string {
+	if c == nil {
+		return DefaultHijackHost
+	}
+	return NormalizeHijackHost(c.HijackHost)
 }
 
 // CurrentGroup 返回当前激活的上游配置组指针。

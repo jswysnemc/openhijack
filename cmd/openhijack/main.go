@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"openhijack/internal/cert"
+	"openhijack/internal/config"
 	"openhijack/internal/hosts"
 	"openhijack/internal/proxy"
 	"openhijack/internal/webui"
@@ -30,6 +31,7 @@ const defaultConfigTemplate = `# OpenHijack 配置模板
 # 2. 客户端连接本地代理时使用 mapped_model_id 与 auth_key
 # 3. 修改完成后运行 ./openhijack elevate
 
+hijack_host = "api.openai.com"
 mapped_model_id = "my-model"
 auth_key = "%s"
 current_config_index = 0
@@ -281,12 +283,20 @@ func runServe(configPath string, host string, port int, debug bool, disableSSLSt
 	logger := log.New(os.Stderr, "[openhijack] ", log.LstdFlags|log.Lmicroseconds)
 	dataDir := getDataDir()
 
+	// 预先加载配置读取自定义本地劫持域名（默认 api.openai.com）
+	loadedCfg, err := config.Load(configPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "加载配置失败: %v\n", err)
+		os.Exit(1)
+	}
+	hijackHost := loadedCfg.EffectiveHijackHost()
+
 	var tlsCertFile, tlsKeyFile string
 	var cleanupFn func()
 
 	if useTLS && !noManage {
-		certMgr := cert.NewCertManager(dataDir)
-		hostsMgr := hosts.NewHostsManager(dataDir)
+		certMgr := cert.NewCertManagerWithDomain(dataDir, hijackHost)
+		hostsMgr := hosts.NewHostsManagerWithDomain(dataDir, hijackHost)
 
 		if !certMgr.HasCA() {
 			logger.Printf("【系统环境】【证书管理】CA 证书不存在，开始生成...")
@@ -299,13 +309,13 @@ func runServe(configPath string, host string, port int, debug bool, disableSSLSt
 		}
 
 		if !certMgr.HasServerCert() {
-			logger.Printf("【系统环境】【证书管理】服务器证书不存在，开始生成...")
+			logger.Printf("【系统环境】【证书管理】服务器证书不存在或域名已变更 (%s)，开始签发...", hijackHost)
 			if err := certMgr.GenerateServerCert(logger.Printf); err != nil {
 				fmt.Fprintf(os.Stderr, "生成服务器证书失败: %v\n", err)
 				os.Exit(1)
 			}
 		} else {
-			logger.Printf("【系统环境】【证书管理】服务器证书已存在")
+			logger.Printf("【系统环境】【证书管理】服务器证书已存在 (%s)", hijackHost)
 		}
 
 		if err := cert.InstallCACert(certMgr.CACertFile(), logger.Printf); err != nil {
@@ -324,7 +334,7 @@ func runServe(configPath string, host string, port int, debug bool, disableSSLSt
 			cleanupRuntimeState(dataDir, logger.Printf)
 		}
 	} else if useTLS && noManage {
-		certMgr := cert.NewCertManager(dataDir)
+		certMgr := cert.NewCertManagerWithDomain(dataDir, hijackHost)
 		tlsCertFile, tlsKeyFile = certMgr.TLSCert()
 	}
 
@@ -476,11 +486,17 @@ func resolveUserHome(username string) string {
 
 func printPaths() {
 	configDir := getConfigDir()
+	configFile := filepath.Join(configDir, "config.toml")
 	dataDir := getDataDir()
-	certMgr := cert.NewCertManager(dataDir)
-	hostsMgr := hosts.NewHostsManager(dataDir)
+	hijackHost := config.DefaultHijackHost
+	if cfg, err := config.Load(configFile); err == nil {
+		hijackHost = cfg.EffectiveHijackHost()
+	}
+	certMgr := cert.NewCertManagerWithDomain(dataDir, hijackHost)
+	hostsMgr := hosts.NewHostsManagerWithDomain(dataDir, hijackHost)
 	fmt.Printf("配置目录:     %s\n", configDir)
-	fmt.Printf("配置文件:     %s\n", filepath.Join(configDir, "config.toml"))
+	fmt.Printf("配置文件:     %s\n", configFile)
+	fmt.Printf("劫持域名:     %s\n", hijackHost)
 	fmt.Printf("数据目录:     %s\n", dataDir)
 	fmt.Printf("CA 目录:      %s\n", certMgr.CADir())
 	fmt.Printf("CA 证书:      %s\n", certMgr.CACertFile())

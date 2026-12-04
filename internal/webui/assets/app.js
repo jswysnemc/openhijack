@@ -19,6 +19,9 @@
     btnActivateGroup: document.getElementById("btn-activate-group"),
     btnCloneGroup: document.getElementById("btn-clone-group"),
     btnDeleteGroup: document.getElementById("btn-delete-group"),
+    fieldHijackHost: document.getElementById("field-hijack-host"),
+    hijackEffectPreview: document.getElementById("hijack-effect-preview"),
+    hijackLoopWarning: document.getElementById("hijack-loop-warning"),
     editorHeading: document.getElementById("editor-group-heading"),
     computedPreview: document.getElementById("computed-upstream-preview"),
     modeBtnTransparent: document.getElementById("mode-btn-transparent"),
@@ -145,6 +148,7 @@
         state.selectedGroupIndex = idx;
         renderGroupList();
         renderSelectedGroup();
+        window.UpstreamTester.resetView();
         window.CurlBuilder.render(getCurlContext());
       });
 
@@ -178,6 +182,7 @@
     els.fieldApiKey.value = group.api_key || "";
 
     updateComputedUpstreamPreview(group);
+    updateHijackHostPreview();
     window.OverrideEditor.renderGroup(group);
   }
 
@@ -194,9 +199,38 @@
 
   function renderGlobalFields() {
     if (!state.config) return;
+    els.fieldHijackHost.value = state.config.hijack_host || "api.openai.com";
     els.globalMappedModel.value = state.config.mapped_model_id || "";
     els.globalAuthKey.value = state.config.auth_key || "";
     els.globalCacheBucket.value = state.config.prompt_cache_bucket_id || "";
+    updateHijackHostPreview();
+  }
+
+  function extractHostname(raw) {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed) return "";
+    try {
+      const candidate = trimmed.indexOf("://") !== -1 ? trimmed : ("https://" + trimmed);
+      const u = new URL(candidate);
+      if (u.hostname) return u.hostname.toLowerCase();
+    } catch (_) {}
+    return trimmed.replace(/^https?:\/\//i, "").split(/[/:?#]/)[0].toLowerCase();
+  }
+
+  function updateHijackHostPreview() {
+    if (!state.config) return;
+    const host = extractHostname(state.config.hijack_host) || "api.openai.com";
+    els.hijackEffectPreview.textContent = "127.0.0.1 / ::1 -> " + host;
+
+    const group = getSelectedGroup();
+    const upstreamHost = group ? extractHostname(group.api_url) : "";
+    if (upstreamHost && upstreamHost === host) {
+      els.hijackLoopWarning.textContent = "注意：劫持域名与当前上游域名相同 (" + host + ")，开启 hosts 替换后会转发回本机造成回环。建议保留 api.openai.com 等本地占位域名。";
+      els.hijackLoopWarning.classList.remove("hidden");
+    } else {
+      els.hijackLoopWarning.textContent = "";
+      els.hijackLoopWarning.classList.add("hidden");
+    }
   }
 
   function markDirty() {
@@ -428,6 +462,9 @@
         if (!g) return;
         g[pair[1]] = pair[0].value;
         updateComputedUpstreamPreview(g);
+        if (pair[1] === "api_url") {
+          updateHijackHostPreview();
+        }
         if (pair[1] === "name" || pair[1] === "model_id") {
           renderGroupList();
         }
@@ -534,6 +571,13 @@
       markDirty();
     });
 
+    els.fieldHijackHost.addEventListener("input", function () {
+      if (!state.config) return;
+      state.config.hijack_host = els.fieldHijackHost.value;
+      updateHijackHostPreview();
+      markDirty();
+    });
+
     els.globalMappedModel.addEventListener("input", function () {
       if (!state.config) return;
       state.config.mapped_model_id = els.globalMappedModel.value;
@@ -571,6 +615,22 @@
   }
 
   window.CurlBuilder.init(getCurlContext);
+  window.UpstreamTester.init({
+    getConfig: function () { return state.config; },
+    getGroup: getSelectedGroup,
+    syncOverrides: function () { return window.OverrideEditor.syncToGroup(); },
+    onSelectModel: function (modelID) {
+      const g = getSelectedGroup();
+      if (g && !g.transparent_model) {
+        g.model_id = modelID;
+        els.fieldModelId.value = modelID;
+        renderGroupList();
+        markDirty();
+      } else {
+        window.CurlBuilder.render(getCurlContext());
+      }
+    }
+  });
   window.OverrideEditor.init({
     getGroup: getSelectedGroup,
     getConfig: function () { return state.config; },

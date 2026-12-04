@@ -40,3 +40,25 @@ func TestRemoveLocalArtifactsRemovesGeneratedFiles(t *testing.T) {
 		t.Fatalf("expected CA dir to be removed, stat err = %v", err)
 	}
 }
+
+func TestGenerateServerCertForCustomDomain(t *testing.T) {
+	dataDir := t.TempDir()
+	discard := log.New(io.Discard, "", 0).Printf
+
+	cm := NewCertManagerWithDomain(dataDir, "api.custom.local")
+	if err := cm.GenerateCA(discard); err != nil {
+		t.Fatalf("generate CA: %v", err)
+	}
+	if err := cm.GenerateServerCert(discard); err != nil {
+		t.Fatalf("generate server cert: %v", err)
+	}
+	if !cm.HasServerCert() {
+		t.Fatal("expected custom domain server cert to validate")
+	}
+
+	// 切换域名后旧证书不再匹配
+	cmOther := NewCertManagerWithDomain(dataDir, "api.other.local")
+	if cmOther.HasServerCert() {
+		t.Fatal("expected different domain not to match existing server cert")
+	}
+}

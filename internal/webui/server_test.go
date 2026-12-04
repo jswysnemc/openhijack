@@ -41,7 +41,7 @@ func TestEmbeddedAssetsServed(t *testing.T) {
 	srv := NewServer(Options{ConfigPath: cfgPath})
 	handler := srv.Handler()
 
-	for _, assetPath := range []string{"/", "/styles.css", "/components.css", "/ui.js", "/api.js", "/curl_builder.js", "/editor.js", "/app.js"} {
+	for _, assetPath := range []string{"/", "/styles.css", "/components.css", "/ui.js", "/api.js", "/curl_builder.js", "/upstream_tester.js", "/editor.js", "/app.js"} {
 		req := httptest.NewRequest(http.MethodGet, assetPath, nil)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
@@ -178,5 +178,89 @@ func TestPresetsAndPreviewOverrideAPI(t *testing.T) {
 	}
 	if !strings.HasPrefix(respData.Preview.Headers["X-Opencode-Session"], "ses_") {
 		t.Fatalf("expected resolved X-Opencode-Session header, got %#v", respData.Preview.Headers)
+	}
+}
+
+func TestUpstreamModelsAndTestEndpoints(t *testing.T) {
+	mockUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			if got := r.Header.Get("Authorization"); got != "Bearer temp-test-key" {
+				t.Fatalf("models auth = %q, want Bearer temp-test-key", got)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"data":[{"id":"kimi-k3"},{"id":"glm-5.3"}]}`))
+		case "/v1/chat/completions":
+			if got := r.Header.Get("x-opencode-session"); !strings.HasPrefix(got, "ses_") {
+				t.Fatalf("missing x-opencode-session header: %q", got)
+			}
+			var body map[string]interface{}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatalf("decode upstream body: %v", err)
+			}
+			if body["model"] != "kimi-k3" {
+				t.Fatalf("upstream model = %v, want kimi-k3", body["model"])
+			}
+			if body["custom_flag"] != true {
+				t.Fatalf("expected custom_flag override in test request: %#v", body)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"OK"}}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mockUpstream.Close()
+
+	cfgPath := writeWebTestConfig(t)
+	webSrv := NewServer(Options{ConfigPath: cfgPath})
+	handler := webSrv.Handler()
+
+	// 1. 验证获取上游模型列表接口
+	modelsReqBody := map[string]interface{}{
+		"test_api_key": "temp-test-key",
+		"group": config.ConfigGroup{
+			Name:        "mock",
+			Provider:    config.ProviderOpenAIChatCompletion,
+			APIURL:      mockUpstream.URL,
+			MiddleRoute: "/v1",
+		},
+	}
+	rawModelsReq, _ := json.Marshal(modelsReqBody)
+	reqModels := httptest.NewRequest(http.MethodPost, "/api/upstream/models", bytes.NewReader(rawModelsReq))
+	recModels := httptest.NewRecorder()
+	handler.ServeHTTP(recModels, reqModels)
+
+	if recModels.Code != http.StatusOK {
+		t.Fatalf("POST /api/upstream/models status = %d, body = %s", recModels.Code, recModels.Body.String())
+	}
+	if !strings.Contains(recModels.Body.String(), `"kimi-k3"`) || !strings.Contains(recModels.Body.String(), `"glm-5.3"`) {
+		t.Fatalf("unexpected models response: %s", recModels.Body.String())
+	}
+
+	// 2. 验证测试上游对话接口
+	testReqBody := map[string]interface{}{
+		"test_api_key": "temp-test-key",
+		"test_model":   "kimi-k3",
+		"group": config.ConfigGroup{
+			Name:             "mock",
+			Provider:         config.ProviderOpenAIChatCompletion,
+			APIURL:           mockUpstream.URL,
+			MiddleRoute:      "/v1",
+			TransparentModel: true,
+			BodyOverrides:    map[string]interface{}{"custom_flag": true},
+			HeaderOverrides:  map[string]string{"x-opencode-session": "{{session_id}}"},
+		},
+	}
+	rawTestReq, _ := json.Marshal(testReqBody)
+	reqTest := httptest.NewRequest(http.MethodPost, "/api/upstream/test", bytes.NewReader(rawTestReq))
+	recTest := httptest.NewRecorder()
+	handler.ServeHTTP(recTest, reqTest)
+
+	if recTest.Code != http.StatusOK {
+		t.Fatalf("POST /api/upstream/test status = %d, body = %s", recTest.Code, recTest.Body.String())
+	}
+	if !strings.Contains(recTest.Body.String(), `"ok":true`) || !strings.Contains(recTest.Body.String(), `"reply":"OK"`) {
+		t.Fatalf("unexpected test response: %s", recTest.Body.String())
 	}
 }

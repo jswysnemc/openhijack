@@ -46,6 +46,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"proxy": proxy.RuntimeStatus{
 			Running:              false,
 			ConfigPath:           s.configPath,
+			HijackHost:           cfg.EffectiveHijackHost(),
 			ActiveGroup:          group.Name,
 			MappedModelID:        cfg.MappedModelID,
 			TargetModelID:        cfg.TargetModelID(),

@@ -185,6 +185,19 @@ func resolveOverrideTemplate(val string, sessionID string) string {
 	return strings.ReplaceAll(val, "{{session_id}}", sessionID)
 }
 
+// ResolvePlaceholdersInMap 递归替换请求体对象中所有字符串值里的模板变量。
+// 传参：target 为请求体 map，sessionID 为当前会话 ID。
+func ResolvePlaceholdersInMap(target map[string]interface{}, sessionID string) {
+	resolvePlaceholdersInMap(target, sessionID)
+}
+
+// MaskSecret 对密钥字符串进行脱敏，保留首尾少量字符供展示核对。
+// 传参：secret 为原始密钥。
+// 返回：脱敏后的展示文本。
+func MaskSecret(secret string) string {
+	return maskSecret(secret)
+}
+
 // resolvePlaceholdersInMap 递归替换请求体对象中所有字符串值里的模板变量。
 // 传参：target 为请求体 map，sessionID 为当前会话 ID。
 func resolvePlaceholdersInMap(target map[string]interface{}, sessionID string) {
