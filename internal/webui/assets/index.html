@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OpenHijack 控制台</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/components.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L3 7v10l9 5 9-5V7l-9-5z"></path>
+            <path d="M12 22V12"></path>
+            <path d="M3 7l9 5 9-5"></path>
+          </svg>
+        </div>
+        <div class="brand-meta">
+          <h1 class="brand-title">OpenHijack</h1>
+          <span id="status-badge" class="status-pill status-idle">检测中</span>
+        </div>
+      </div>
+
+      <div class="topbar-summary">
+        <span class="summary-item" id="summary-route">加载配置中</span>
+        <span class="summary-divider" aria-hidden="true"></span>
+        <span class="summary-item mono" id="summary-config-path">-</span>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-reload" class="btn btn-secondary" type="button" title="从磁盘重新读取配置">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+          </svg>
+          <span>刷新</span>
+        </button>
+        <button id="btn-save-all" class="btn btn-primary" type="button">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+            <polyline points="17 21 17 13 7 13 7 21"></polyline>
+            <polyline points="7 3 7 8 15 8"></polyline>
+          </svg>
+          <span>保存并生效</span>
+        </button>
+      </div>
+    </header>
+
+    <nav class="tabbar" aria-label="主导航">
+      <button class="tab-btn active" type="button" data-tab="groups">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="3" width="20" height="7" rx="1"></rect>
+          <rect x="2" y="14" width="20" height="7" rx="1"></rect>
+        </svg>
+        <span>快速配置与测试</span>
+      </button>
+      <button class="tab-btn" type="button" data-tab="requests">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+        </svg>
+        <span>实时请求记录</span>
+      </button>
+      <button class="tab-btn" type="button" data-tab="advanced">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <span>高级与提示词</span>
+      </button>
+    </nav>
+
+    <main class="main-content">
+      <!-- 主页：三步式快速配置与测试 -->
+      <section id="panel-groups" class="tab-panel active">
+        <div class="workspace-grid">
+          <aside class="sidebar-card">
+            <div class="card-header">
+              <h2 class="card-title">配置组</h2>
+              <button id="btn-add-group" class="btn btn-sm btn-secondary" type="button">新增</button>
+            </div>
+            <div id="group-list" class="group-list"></div>
+          </aside>
+
+          <div class="editor-column">
+            <!-- 第 1 步：工作模式与上游连接 -->
+            <div class="card">
+              <div class="card-header">
+                <div class="step-heading">
+                  <span class="step-num">1</span>
+                  <div>
+                    <h2 class="card-title" id="editor-group-heading">选择工作模式与上游地址</h2>
+                    <p class="card-subtitle" id="computed-upstream-preview">完整转发地址: -</p>
+                  </div>
+                </div>
+                <div class="inline-actions">
+                  <button id="btn-activate-group" class="btn btn-sm btn-secondary" type="button">设为当前生效</button>
+                  <button id="btn-clone-group" class="btn btn-sm btn-secondary" type="button">复制</button>
+                  <button id="btn-delete-group" class="btn btn-sm btn-danger" type="button">删除</button>
+                </div>
+              </div>
+
+              <!-- 两种工作模式直白切换 -->
+              <div class="mode-switch-grid" role="radiogroup" aria-label="代理工作模式">
+                <button id="mode-btn-transparent" type="button" class="mode-option">
+                  <div class="mode-option-head">
+                    <span class="mode-option-title">最小侵入 · 透明模式</span>
+                    <span class="mini-badge active">推荐</span>
+                  </div>
+                  <p class="mode-option-desc">只做请求体/请求头覆写；不改模型名、透传 /models、透传客户端 API Key、不拦截提示词。</p>
+                </button>
+                <button id="mode-btn-hijack" type="button" class="mode-option">
+                  <div class="mode-option-head">
+                    <span class="mode-option-title">模型映射 · 劫持模式</span>
+                    <span class="mini-badge">经典</span>
+                  </div>
+                  <p class="mode-option-desc">将客户端模型重写为指定上游模型，使用下方配置组 API Key，适用于 Trae 等固定客户端。</p>
+                </button>
+              </div>
+
+              <div class="form-grid mt-sm">
+                <label class="field">
+                  <span class="field-label">配置组名称</span>
+                  <input id="field-name" type="text" class="input" placeholder="例如: opencode-go" />
+                </label>
+                <label class="field">
+                  <span class="field-label">路径前缀 (通常保持 /v1)</span>
+                  <input id="field-middle-route" type="text" class="input mono" placeholder="/v1" />
+                </label>
+                <label class="field field-span-2">
+                  <span class="field-label">上游 API 基础地址</span>
+                  <input id="field-api-url" type="url" class="input mono" placeholder="https://opencode.ai/inference/go/openai" />
+                </label>
+              </div>
+
+              <!-- 仅在映射模式默认展开，透明模式下自动收起避免干扰 -->
+              <div id="hijack-extra-fields" class="form-grid mt-sm">
+                <label class="field">
+                  <span class="field-label">上游目标模型 ID (透明模式下可留空)</span>
+                  <input id="field-model-id" type="text" class="input mono" placeholder="例如: kimi-k3 / gpt-5.5" />
+                </label>
+                <label class="field">
+                  <span class="field-label">上游 API 密钥 (留空则透传客户端密钥)</span>
+                  <div class="input-with-action">
+                    <input id="field-api-key" type="password" class="input mono" placeholder="留空表示直接透传客户端 Bearer Key" autocomplete="off" />
+                    <button id="btn-toggle-api-key" class="btn btn-sm btn-secondary" type="button">显示</button>
+                  </div>
+                </label>
+              </div>
+
+              <!-- 细粒度透明开关，默认折叠，按需单独勾选 -->
+              <details class="fold-panel mt-sm">
+                <summary class="fold-summary">细粒度透明选项（可单独控制每项侵入行为）</summary>
+                <div class="check-row">
+                  <label class="switch-label">
+                    <input id="opt-transparent-model" type="checkbox" />
+                    <span>模型透明：保留客户端原始 model，并直接透传 /v1/models</span>
+                  </label>
+                  <label class="switch-label">
+                    <input id="opt-passthrough-auth" type="checkbox" />
+                    <span>鉴权透明：跳过本地 auth_key 校验，直接把客户端 Authorization 透传给上游</span>
+                  </label>
+                  <label class="switch-label">
+                    <input id="opt-disable-prompt" type="checkbox" />
+                    <span>提示词透明：关闭系统提示词捕获与覆盖</span>
+                  </label>
+                </div>
+              </details>
+            </div>
+
+            <!-- 第 2 步：可视化请求体与请求头覆写 -->
+            <div class="card">
+              <div class="card-header">
+                <div class="step-heading">
+                  <span class="step-num">2</span>
+                  <div>
+                    <h2 class="card-title">配置请求覆写规则</h2>
+                    <p class="card-subtitle">只修改你在这里添加的字段，其余请求内容原样透传；支持 {{session_id}} 稳定会话占位符</p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 场景一键套用条 -->
+              <div class="preset-strip">
+                <span class="field-label">一键套用场景:</span>
+                <div id="preset-buttons" class="preset-btn-list"></div>
+              </div>
+
+              <!-- 子标签切换：请求体覆写 | 请求头覆写 | 移除字段 -->
+              <div class="subtab-bar">
+                <button class="subtab-btn active" type="button" data-subtab="body">请求体覆写</button>
+                <button class="subtab-btn" type="button" data-subtab="headers">请求头覆写</button>
+                <button class="subtab-btn" type="button" data-subtab="delete">移除指定字段</button>
+              </div>
+
+              <!-- 子面板 A：请求体覆写（可视化表格 / JSON 双模式） -->
+              <div id="subpanel-body" class="subpanel active">
+                <div class="toolbar-row">
+                  <label class="switch-label">
+                    <input id="toggle-body-override" type="checkbox" checked />
+                    <span>启用请求体覆写</span>
+                  </label>
+                  <div class="inline-actions">
+                    <div class="seg-group">
+                      <button id="btn-body-mode-visual" class="seg-btn active" type="button">可视化表格</button>
+                      <button id="btn-body-mode-json" class="seg-btn" type="button">JSON 源码</button>
+                    </div>
+                    <button id="btn-add-body-row" class="btn btn-sm btn-secondary" type="button">添加字段</button>
+                    <button id="btn-format-body-json" class="btn btn-sm btn-secondary hidden" type="button">格式化</button>
+                  </div>
+                </div>
+
+                <!-- 可视化字段编辑区 -->
+                <div id="body-visual-wrap" class="kv-list"></div>
+
+                <!-- JSON 源码编辑区 -->
+                <div id="body-json-wrap" class="editor-block hidden">
+                  <textarea id="field-body-overrides" class="code-textarea mono" rows="7" spellcheck="false" placeholder='{"stream_options": {"include_usage": true}, "prompt_cache_key": "{{session_id}}"}'></textarea>
+                  <div id="body-json-status" class="validation-hint">JSON 格式正常</div>
+                </div>
+              </div>
+
+              <!-- 子面板 B：请求头覆写 -->
+              <div id="subpanel-headers" class="subpanel">
+                <div class="toolbar-row">
+                  <label class="switch-label">
+                    <input id="toggle-header-override" type="checkbox" checked />
+                    <span>启用请求头覆写（OpenCode Go 必填 x-opencode-session）</span>
+                  </label>
+                  <button id="btn-add-header-row" class="btn btn-sm btn-secondary" type="button">添加请求头</button>
+                </div>
+                <div id="header-rows" class="kv-list"></div>
+              </div>
+
+              <!-- 子面板 C：移除字段 -->
+              <div id="subpanel-delete" class="subpanel">
+                <p class="card-subtitle mb-xs">发送给上游前自动删掉不兼容的字段，支持点分路径（例如 temperature 或 reasoning.effort）</p>
+                <div class="tag-input-row">
+                  <input id="input-delete-field" type="text" class="input mono" placeholder="输入字段路径后按回车，例如 temperature" />
+                  <button id="btn-add-delete-field" class="btn btn-sm btn-secondary" type="button">添加</button>
+                </div>
+                <div id="delete-fields-list" class="tag-list"></div>
+              </div>
+            </div>
+
+            <!-- 第 3 步：Windows / Linux curl 测试命令与原地模拟预览 -->
+            <div class="card">
+              <div class="card-header">
+                <div class="step-heading">
+                  <span class="step-num">3</span>
+                  <div>
+                    <h2 class="card-title">测试命令与覆写预览</h2>
+                    <p class="card-subtitle">自动按当前监听地址与配置模式生成可直接运行的测试命令，并可原地预览覆写结果</p>
+                  </div>
+                </div>
+                <div class="inline-actions">
+                  <button id="btn-run-preview" class="btn btn-sm btn-primary" type="button">模拟覆写效果</button>
+                </div>
+              </div>
+
+              <!-- curl 测试命令区域 -->
+              <div class="curl-box">
+                <div class="toolbar-row">
+                  <div class="inline-actions">
+                    <div class="seg-group" id="curl-os-tabs">
+                      <button class="seg-btn active" type="button" data-os="linux">Linux / macOS (Bash)</button>
+                      <button class="seg-btn" type="button" data-os="powershell">Windows (PowerShell)</button>
+                      <button class="seg-btn" type="button" data-os="cmd">Windows (CMD)</button>
+                    </div>
+                    <div class="seg-group" id="curl-endpoint-tabs">
+                      <button class="seg-btn active" type="button" data-endpoint="chat">对话接口</button>
+                      <button class="seg-btn" type="button" data-endpoint="models">模型列表</button>
+                    </div>
+                  </div>
+                  <button id="btn-copy-curl" class="btn btn-sm btn-secondary" type="button">复制命令</button>
+                </div>
+
+                <div class="curl-options-row">
+                  <label class="field-inline">
+                    <span class="field-label">测试模型名:</span>
+                    <input id="curl-test-model" type="text" class="input input-compact mono" placeholder="例如 kimi-k3" />
+                  </label>
+                  <span class="card-subtitle" id="curl-auth-hint">鉴权提示加载中</span>
+                </div>
+
+                <pre id="curl-command-output" class="code-pre code-dark mono"></pre>
+              </div>
+
+              <!-- 原地覆写效果模拟结果（点击模拟覆写效果后展示） -->
+              <div id="inline-preview-box" class="inline-preview hidden">
+                <div class="preview-grid">
+                  <div class="preview-pane">
+                    <div class="pane-label">模拟客户端原始请求体 (可修改后重新模拟)</div>
+                    <textarea id="preview-sample-input" class="code-textarea mono" rows="10" spellcheck="false"></textarea>
+                  </div>
+                  <div class="preview-pane">
+                    <div class="pane-label">实际发往上游的请求体</div>
+                    <pre id="preview-output-body" class="code-pre mono">-</pre>
+                    <div class="pane-label mt-sm">实际发往上游的请求头 (已脱敏)</div>
+                    <pre id="preview-output-headers" class="code-pre mono">-</pre>
+                    <div id="preview-summary-bar" class="summary-tags"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 页面 2：实时请求记录 -->
+      <section id="panel-requests" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">最近转发请求记录</h2>
+              <p class="card-subtitle">保留最近 100 条转发日志，点击任意行可查看真实发往上游的请求头与覆写后的请求体</p>
+            </div>
+            <div class="inline-actions">
+              <button id="btn-refresh-requests" class="btn btn-sm btn-secondary" type="button">刷新</button>
+              <button id="btn-clear-requests" class="btn btn-sm btn-danger" type="button">清空记录</button>
+            </div>
+          </div>
+          <div id="requests-container" class="table-wrap"></div>
+        </div>
+      </section>
+
+      <!-- 页面 3：高级全局配置与系统提示词 -->
+      <section id="panel-advanced" class="tab-panel">
+        <div class="stack-list">
+          <div class="card narrow-card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">全局代理参数（映射劫持模式使用）</h2>
+                <p class="card-subtitle">在透明模式下可忽略以下字段；在映射劫持模式下用于指定对外暴露的模型名与本地代理鉴权密钥</p>
+              </div>
+            </div>
+            <div class="form-grid">
+              <label class="field field-span-2">
+                <span class="field-label">对外暴露模型 ID (mapped_model_id)</span>
+                <input id="global-mapped-model" type="text" class="input mono" placeholder="my-model" />
+              </label>
+              <label class="field field-span-2">
+                <span class="field-label">本地代理鉴权密钥 (auth_key，留空则不校验)</span>
+                <div class="input-with-action">
+                  <input id="global-auth-key" type="password" class="input mono" autocomplete="off" />
+                  <button id="btn-toggle-auth-key" class="btn btn-sm btn-secondary" type="button">显示</button>
+                  <button id="btn-gen-auth-key" class="btn btn-sm btn-secondary" type="button">随机生成</button>
+                </div>
+              </label>
+              <label class="field field-span-2">
+                <span class="field-label">会话缓存桶标识 (prompt_cache_bucket_id)</span>
+                <input id="global-cache-bucket" type="text" class="input mono" placeholder="可选，用于隔离 {{session_id}} 哈希空间" />
+              </label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">系统提示词捕获与覆盖</h2>
+                <p class="card-subtitle">仅当配置组未开启“提示词透明”且运行 serve 模式时自动收录客户端 system 提示词</p>
+              </div>
+              <button id="btn-refresh-prompts" class="btn btn-sm btn-secondary" type="button">刷新列表</button>
+            </div>
+            <div id="prompts-container" class="stack-list"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 统一自定义确认/详情弹窗 -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-title" class="modal-title">提示</h3>
+        <button id="modal-close-btn" class="icon-btn" type="button" aria-label="关闭弹窗">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-footer" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- 统一 Toast 通知容器 -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="/ui.js"></script>
+  <script src="/api.js"></script>
+  <script src="/curl_builder.js"></script>
+  <script src="/editor.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

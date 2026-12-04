@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
 	"os/user"
 	"path/filepath"
 	"syscall"
@@ -15,15 +16,17 @@ import (
 	"openhijack/internal/cert"
 	"openhijack/internal/hosts"
 	"openhijack/internal/proxy"
+	"openhijack/internal/webui"
 )
 
 const (
 	defaultListenHost = ""
 	defaultListenPort = 443
+	defaultWebAddr    = "127.0.0.1:18080"
 )
 
 const defaultConfigTemplate = `# OpenHijack 配置模板
-# 1. 修改下方的上游地址、模型和密钥
+# 1. 修改下方的上游地址、模型和密钥（或运行 ./openhijack web 进行图形化配置）
 # 2. 客户端连接本地代理时使用 mapped_model_id 与 auth_key
 # 3. 修改完成后运行 ./openhijack elevate
 
@@ -38,6 +41,17 @@ api_url = "https://your-upstream-provider.example.com"
 model_id = "your-upstream-model"
 api_key = "your-upstream-api-key"
 middle_route = "/v1"
+
+# 请求体覆写示例（可选，支持 JSON 深度合并与 {{session_id}} 占位符）
+# [config_groups.body_overrides]
+# prompt_cache_key = "{{session_id}}"
+# [config_groups.body_overrides.stream_options]
+# include_usage = true
+
+# 请求头覆写示例（OpenCode Go 订阅直连必填 x-opencode-session）
+# [config_groups.header_overrides]
+# x-opencode-session = "{{session_id}}"
+# User-Agent = "openhijack-coding-agent/1.0"
 `
 
 func main() {
@@ -55,6 +69,12 @@ func main() {
 	httpMode := serveCmd.Bool("http", false, "使用纯 HTTP 模式 (不使用 TLS)")
 	noManage := serveCmd.Bool("no-manage", false, "不自动管理证书和 hosts (手动指定证书时使用)")
 	configPath := serveCmd.String("config", "", "配置文件路径")
+	webAddr := serveCmd.String("web-addr", defaultWebAddr, "内嵌 Web 控制台监听地址")
+	noWeb := serveCmd.Bool("no-web", false, "禁用伴随启动的 Web 管理控制台")
+
+	webCmd := flag.NewFlagSet("web", flag.ExitOnError)
+	standaloneWebAddr := webCmd.String("addr", defaultWebAddr, "Web 控制台监听地址")
+	webConfigPath := webCmd.String("config", "", "配置文件路径")
 
 	initCmd := flag.NewFlagSet("init", flag.ExitOnError)
 	initConfigPath := initCmd.String("config", "", "配置文件路径")
@@ -73,7 +93,11 @@ func main() {
 	case "serve":
 		serveCmd.Parse(os.Args[2:])
 		configSrc := resolveConfigPath(*configPath)
-		runServe(configSrc, *host, *port, *debug, *disableSSLStrict, *forceStream, !*httpMode, *noManage)
+		runServe(configSrc, *host, *port, *debug, *disableSSLStrict, *forceStream, !*httpMode, *noManage, *webAddr, !*noWeb)
+	case "web":
+		webCmd.Parse(os.Args[2:])
+		configSrc := resolveConfigPath(*webConfigPath)
+		runWebStandalone(configSrc, *standaloneWebAddr)
 	case "init":
 		initCmd.Parse(os.Args[2:])
 		runInit(resolveConfigPath(*initConfigPath), *initForce)
@@ -96,7 +120,8 @@ func printUsage() {
 	fmt.Fprintf(os.Stderr, "openhijack - 本地 HTTPS 代理服务器\n\n")
 	fmt.Fprintf(os.Stderr, "用法:\n")
 	fmt.Fprintf(os.Stderr, "  openhijack init [选项]     生成配置模板\n")
-	fmt.Fprintf(os.Stderr, "  openhijack serve [选项]    启动代理服务器 (默认 HTTPS:443)\n")
+	fmt.Fprintf(os.Stderr, "  openhijack serve [选项]    启动代理服务器与内嵌 Web 控制台 (默认 HTTPS:443)\n")
+	fmt.Fprintf(os.Stderr, "  openhijack web [选项]      仅启动内嵌 Web 图形化配置控制台\n")
 	fmt.Fprintf(os.Stderr, "  openhijack cleanup         移除 hosts、系统 CA 和本地证书\n")
 	fmt.Fprintf(os.Stderr, "  openhijack paths           显示数据路径\n")
 	fmt.Fprintf(os.Stderr, "  openhijack elevate         权限提升并启动\n\n")
@@ -107,11 +132,16 @@ func printUsage() {
 	fmt.Fprintf(os.Stderr, "  --host string                监听地址 (默认: 所有接口)\n")
 	fmt.Fprintf(os.Stderr, "  --port int                   监听端口 (默认: %d)\n", defaultListenPort)
 	fmt.Fprintf(os.Stderr, "  --config string              配置文件路径\n")
+	fmt.Fprintf(os.Stderr, "  --web-addr string            内嵌 Web 控制台监听地址 (默认: %s)\n", defaultWebAddr)
+	fmt.Fprintf(os.Stderr, "  --no-web                     禁用内嵌 Web 控制台\n")
 	fmt.Fprintf(os.Stderr, "  --debug                      调试模式\n")
 	fmt.Fprintf(os.Stderr, "  --http                       使用纯 HTTP 模式 (不使用 TLS)\n")
 	fmt.Fprintf(os.Stderr, "  --no-manage                  不自动管理证书和 hosts\n")
 	fmt.Fprintf(os.Stderr, "  --disable-ssl-strict-mode    禁用上游 TLS 证书校验\n")
-	fmt.Fprintf(os.Stderr, "  --force-stream               强制使用流模式\n")
+	fmt.Fprintf(os.Stderr, "  --force-stream               强制使用流模式\n\n")
+	fmt.Fprintf(os.Stderr, "web 选项:\n")
+	fmt.Fprintf(os.Stderr, "  --addr string                Web 控制台监听地址 (默认: %s)\n", defaultWebAddr)
+	fmt.Fprintf(os.Stderr, "  --config string              配置文件路径\n")
 }
 
 func generateAuthKey() (string, error) {
@@ -160,12 +190,42 @@ func runInit(configPath string, force bool) {
 	} else {
 		fmt.Printf("配置文件已存在: %s\n", configPath)
 	}
-	fmt.Println("请先修改以下字段后再启动:")
-	fmt.Println("  - config_groups[0].api_url")
-	fmt.Println("  - config_groups[0].model_id")
-	fmt.Println("  - config_groups[0].api_key")
-	fmt.Println("  - mapped_model_id / auth_key")
-	fmt.Println("修改完成后可运行: ./openhijack elevate")
+	fmt.Println("可通过以下方式修改配置:")
+	fmt.Println("  - 运行 `./openhijack web` 在浏览器图形化配置（含 OpenCode Go 一键预设）")
+	fmt.Println("  - 或手动编辑上述 config.toml 后运行 `./openhijack elevate`")
+}
+
+// runWebStandalone 仅启动内嵌 Web 图形化配置控制台，不启动本地 443 代理。
+// 传参：configPath 为配置文件路径，listenAddr 为 Web 服务监听地址。
+func runWebStandalone(configPath string, listenAddr string) {
+	// 1. 配置文件不存在时自动生成默认模板，降低首次使用门槛
+	created, err := createDefaultConfig(configPath, false)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "初始化配置文件失败: %v\n", err)
+		os.Exit(1)
+	}
+	if created {
+		fmt.Printf("配置文件不存在，已自动创建模板: %s\n", configPath)
+	}
+
+	// 2. 启动内嵌静态资源的 Web 管理服务
+	logger := log.New(os.Stderr, "[openhijack-web] ", log.LstdFlags|log.Lmicroseconds)
+	webServer := webui.NewServer(webui.Options{
+		ListenAddr: listenAddr,
+		ConfigPath: configPath,
+		Logger:     logger,
+	})
+	if err := webServer.Start(); err != nil {
+		fmt.Fprintf(os.Stderr, "启动 Web 控制台失败: %v\n", err)
+		os.Exit(1)
+	}
+
+	// 3. 阻塞等待中断信号并优雅停机
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	sig := <-stop
+	logger.Printf("【Web控制台】【停止】收到信号 %v，正在关闭...", sig)
+	_ = webServer.Stop()
 }
 
 func runtimeHomeDir() string {
@@ -212,9 +272,9 @@ func resolveConfigPath(configPath string) string {
 	return filepath.Join(getConfigDir(), "config.toml")
 }
 
-func runServe(configPath string, host string, port int, debug bool, disableSSLStrict bool, forceStream bool, useTLS bool, noManage bool) {
+func runServe(configPath string, host string, port int, debug bool, disableSSLStrict bool, forceStream bool, useTLS bool, noManage bool, webAddr string, enableWeb bool) {
 	if _, err := os.Stat(configPath); os.IsNotExist(err) {
-		fmt.Fprintf(os.Stderr, "配置文件不存在: %s\n请先运行 `openhijack init` 生成模板并修改上游配置。\n", configPath)
+		fmt.Fprintf(os.Stderr, "配置文件不存在: %s\n请先运行 `openhijack init` 或 `openhijack web` 生成并修改上游配置。\n", configPath)
 		os.Exit(1)
 	}
 
@@ -229,23 +289,23 @@ func runServe(configPath string, host string, port int, debug bool, disableSSLSt
 		hostsMgr := hosts.NewHostsManager(dataDir)
 
 		if !certMgr.HasCA() {
-			logger.Printf("CA 证书不存在，开始生成...")
+			logger.Printf("【系统环境】【证书管理】CA 证书不存在，开始生成...")
 			if err := certMgr.GenerateCA(logger.Printf); err != nil {
 				fmt.Fprintf(os.Stderr, "生成 CA 证书失败: %v\n", err)
 				os.Exit(1)
 			}
 		} else {
-			logger.Printf("CA 证书已存在")
+			logger.Printf("【系统环境】【证书管理】CA 证书已存在")
 		}
 
 		if !certMgr.HasServerCert() {
-			logger.Printf("服务器证书不存在，开始生成...")
+			logger.Printf("【系统环境】【证书管理】服务器证书不存在，开始生成...")
 			if err := certMgr.GenerateServerCert(logger.Printf); err != nil {
 				fmt.Fprintf(os.Stderr, "生成服务器证书失败: %v\n", err)
 				os.Exit(1)
 			}
 		} else {
-			logger.Printf("服务器证书已存在")
+			logger.Printf("【系统环境】【证书管理】服务器证书已存在")
 		}
 
 		if err := cert.InstallCACert(certMgr.CACertFile(), logger.Printf); err != nil {
@@ -268,6 +328,16 @@ func runServe(configPath string, host string, port int, debug bool, disableSSLSt
 		tlsCertFile, tlsKeyFile = certMgr.TLSCert()
 	}
 
+	var webServer *webui.Server
+	wrappedCleanup := func() {
+		if webServer != nil {
+			_ = webServer.Stop()
+		}
+		if cleanupFn != nil {
+			cleanupFn()
+		}
+	}
+
 	opts := proxy.ServeOptions{
 		ConfigPath:       configPath,
 		Host:             host,
@@ -278,7 +348,7 @@ func runServe(configPath string, host string, port int, debug bool, disableSSLSt
 		ForceStream:      forceStream,
 		TLSCertFile:      tlsCertFile,
 		TLSKeyFile:       tlsKeyFile,
-		CleanupFn:        cleanupFn,
+		CleanupFn:        wrappedCleanup,
 	}
 
 	server, err := proxy.NewProxyServer(opts)
@@ -289,10 +359,22 @@ func runServe(configPath string, host string, port int, debug bool, disableSSLSt
 
 	if err := server.Start(); err != nil {
 		fmt.Fprintf(os.Stderr, "启动代理服务器失败: %v\n", err)
-		if cleanupFn != nil {
-			cleanupFn()
-		}
+		wrappedCleanup()
 		os.Exit(1)
+	}
+
+	// 启动伴随式内嵌 Web 管理控制台（端口占用时不影响代理核心服务运行）
+	if enableWeb {
+		webServer = webui.NewServer(webui.Options{
+			ListenAddr:  webAddr,
+			ConfigPath:  configPath,
+			ProxyServer: server,
+			Logger:      logger,
+		})
+		if err := webServer.Start(); err != nil {
+			logger.Printf("【Web控制台】【启动失败】无法启动 Web 控制台 (%v)，代理服务仍正常运行，可通过 --web-addr 指定其他端口", err)
+			webServer = nil
+		}
 	}
 
 	server.Wait()
@@ -364,7 +446,7 @@ func runElevate() {
 	}
 
 	if _, err := os.Stat(configSrc); os.IsNotExist(err) {
-		fmt.Fprintf(os.Stderr, "配置文件不存在: %s\n请先运行 `openhijack init` 生成模板并修改上游配置。\n", configSrc)
+		fmt.Fprintf(os.Stderr, "配置文件不存在: %s\n请先运行 `openhijack init` 或 `openhijack web` 生成模板并修改上游配置。\n", configSrc)
 		os.Exit(1)
 	}
 
